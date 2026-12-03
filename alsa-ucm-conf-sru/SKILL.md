@@ -46,6 +46,11 @@ git branch -r | grep pkg/ubuntu/    # series: pkg/ubuntu/<series>-devel
   differ). Refresh by editing the tree and `diff -uN` against pristine, using
   `a/` `b/` labels. Beware: don't drop the last line when extracting a new file
   from the `.patch`; diff the result against upstream.
+- If the patch is not byte-identical to upstream (refreshed context, dropped
+  hunks), use `Origin: backport, <commit URL>` and add a sentence to the
+  description saying what was adapted and why (e.g. "context adapted: upstream
+  also has es9356 in this list, not present in this series"). `Origin:
+  upstream` claims an unmodified cherry-pick; reviewers check.
 - Verify in a **copy** of the tree (git-ubuntu trees are unapplied; a `quilt
   push -a` in place leaves the tree dirty):
   `QUILT_PATCHES=debian/patches quilt push -a`
