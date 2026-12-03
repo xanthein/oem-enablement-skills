@@ -17,7 +17,7 @@ test_data:
         ssh -t $SSH_OPTS $TARGET_DEVICE_USERNAME@"$DEVICE_IP" "$@"
     }
 
-    wait_for_ssh() {{
+    wait_for_ssh() {
         loopcnt=0
         until timeout 120 ssh $SSH_OPTS $TARGET_DEVICE_USERNAME@"$DEVICE_IP" /bin/true
         do
@@ -29,7 +29,7 @@ test_data:
             fi
             sleep 30
         done
-    }}
+    }
 
     mkdir -p artifacts
     cat << "EOF" | tee ~/stop_auto_upgrades
