@@ -73,8 +73,7 @@ def build_cmd(tarball, project, label, milestone, assignee, cid,
 
 
 def output_has_error(text):
-    return bool(re.search(r"^JIRA:\s*(ERROR|CRITICAL):", text, re.M)) or \
-        "Traceback (most recent call last)" in text
+    return bool(re.search(r"^JIRA:\s*(ERROR|CRITICAL):", text, re.M))
 
 
 def main(argv=None):

@@ -34,7 +34,7 @@ One command: preflight, dry run, then the real run if the dry run is clean. The 
 ## What it does
 
 1. Preflight (no network): tarball is `*_rerun.tar.xz`, the three config files exist, `-p` and `-l` exactly match `jira_project_config.json`, milestone is FC, GM or M<number>, CLI on PATH.
-2. `checkbox-jira-bugger --dryrun ...`; aborts on non-zero exit, an `ERROR:`/`CRITICAL:` log line or a traceback.
+2. `checkbox-jira-bugger --dryrun ...`; aborts on non-zero exit, or an `ERROR:`/`CRITICAL:` log line (tracebacks inside test output are ignored; they are bug content).
 3. Same command without `--dryrun`; the same checks apply to its output.
 
 `--rerun-on-fail` is never used. Failed non-wireless jobs are filed without retry, by decision.

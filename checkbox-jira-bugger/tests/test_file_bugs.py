@@ -128,7 +128,7 @@ def test_build_cmd_dryrun():
 
 def test_output_has_error():
     assert file_bugs.output_has_error("JIRA:  ERROR: 2026: boom")
-    assert file_bugs.output_has_error("Traceback (most recent call last):\n x")
+    assert not file_bugs.output_has_error("Traceback (most recent call last):\n x")
     assert not file_bugs.output_has_error("JIRA:   INFO: 2026: fine")
 
 
