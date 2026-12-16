@@ -482,7 +482,15 @@ def cmd_preflight(args) -> dict:
 
 
 BATCH_ROOT = Path("/tmp/opencode/pc-image-sanity")
-STATUS_COLS = ["cid", "status", "stage", "job_id", "dut_ip", "error"]
+STATUS_COLS = ["cid", "status", "stage", "phase", "since", "job_id", "dut_ip", "error"]
+
+
+def _since(iso, now: float) -> str:
+    try:
+        mins = int((now - datetime.fromisoformat(iso).timestamp()) // 60)
+    except (TypeError, ValueError):
+        return ""
+    return f"{mins}m" if mins < 60 else f"{mins // 60}h{mins % 60:02d}m"
 
 
 def cmd_status(args) -> dict:
@@ -494,7 +502,10 @@ def cmd_status(args) -> dict:
         except UsageError:
             states.append({"cid": cid, "status": "pending", "stage": ""})
     _atomic_write(batch / "results.json", states)
-    rows = [[str(s.get(c) or "") for c in STATUS_COLS] for s in states]
+    now = _wall()
+    view = [{**s, "phase": s.get("tf_phase"), "since": _since(s.get("phase_since"), now)}
+            for s in states]
+    rows = [[str(s.get(c) or "") for c in STATUS_COLS] for s in view]
     widths = [max(len(c), *(len(r[i]) for r in rows)) for i, c in enumerate(STATUS_COLS)]
     for row in [[c.upper() for c in STATUS_COLS], *rows]:
         print("  ".join(v.ljust(w) for v, w in zip(row, widths)).rstrip(), file=sys.stderr)

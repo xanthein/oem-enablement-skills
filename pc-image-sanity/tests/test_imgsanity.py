@@ -717,6 +717,31 @@ def test_step_error_and_usage_error(mainenv, monkeypatch, tmp_path):
     assert m.load_state(tmp_path, C1)["error"] == "bad"
 
 
+def test_since_format():
+    t0 = 1_000_000.0
+    iso = m.datetime.fromtimestamp(t0, m.timezone.utc).isoformat(timespec="seconds")
+    assert m._since(iso, t0 + 42 * 60) == "42m"
+    assert m._since(iso, t0 + 70 * 60) == "1h10m"
+    assert m._since(iso, t0 + 125 * 60) == "2h05m"
+    assert m._since(None, t0) == "" and m._since("bad", t0) == ""
+
+
+def test_status_phase_columns(tmp_path, capsys, monkeypatch):
+    t0 = 1_000_000.0
+    iso = m.datetime.fromtimestamp(t0, m.timezone.utc).isoformat(timespec="seconds")
+    m.save_batch(tmp_path, {"cids": [C1, "202607-39076"]})
+    m.save_state(tmp_path, {"cid": C1, "status": "running", "stage": "wait",
+                            "tf_phase": "provision", "phase_since": iso})
+    m.save_state(tmp_path, {"cid": "202607-39076", "status": "pending", "stage": ""})
+    monkeypatch.setattr(m, "_wall", lambda: t0 + 42 * 60)
+    m.main(["status", "--batch", str(tmp_path)])
+    lines = capsys.readouterr().err.splitlines()
+    head = next(l for l in lines if l.startswith("CID"))
+    assert head.split()[:5] == ["CID", "STATUS", "STAGE", "PHASE", "SINCE"]
+    row = next(l for l in lines if l.startswith(C1))
+    assert "provision" in row and "42m" in row
+
+
 def test_status_writes_results_json(tmp_path, capsys):
     m.save_batch(tmp_path, {"cids": [C1, "202607-39076"]})
     m.save_state(tmp_path, {"cid": C1, "status": "done", "stage": "x"})
