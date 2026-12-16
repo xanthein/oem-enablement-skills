@@ -58,7 +58,7 @@ Last stdout line of every command is a JSON summary; progress and errors go to s
 | Step | Command (`--batch B --cid C`) | Summary fields on success | Notes |
 |---|---|---|---|
 | submit | `submit` | `job_id`, `manifest_source` | refuses if a job is still held (`release` or `--force`; `--force` cancels the held job first, warns and continues if the cancel fails); `--dry-run` skips this check |
-| wait | `wait` | `dut_ip` | shell `background: true`, do not poll; hours. `--poll-interval` (default 60 s), `--max-wait` (default 43200 s) |
+| wait | `wait` | `done:true`, `dut_ip`; or `done:false`, `phase`, `phase_since`, `elapsed` | shell `background: true`, do not poll. Returns on each Testflinger phase change or every `--report-every` s (default 600); see Progress updates. `--poll-interval` (default 60 s), `--max-wait` (default 43200 s, counted from the first `wait` call) |
 | verify-image | `verify-image` | `dcd` | build id on DUT must match ISO name |
 | fetch | `fetch` | `submission` | scp from DUT |
 | rerun | `rerun` | `rerun_tarball` | `background: true`; logs `<C>/rerun.log` |
@@ -69,7 +69,11 @@ Manifest order: `--manifest FILE` (`file:`) > `origin/<CID>:pc/<CID>/manifest.js
 
 Run CIDs in parallel as separate background shell jobs from the main agent. Never use subagents for CID steps (only the main agent can ask the user). `jira` takes the batch-wide lock (`--lock-timeout`, default 3600 s), so parallel CIDs do not file duplicates. Read the last stdout JSON line after each step.
 
-`status --batch B` prints a table (CID, STATUS, STAGE, JOB_ID, DUT_IP, ERROR) and writes `B/results.json` (full per-CID state incl. `job_held`).
+### Progress updates
+
+When `wait` exits 0 with `done:false`, post one line in chat, e.g. `202601-38271: provision (in phase 42m), waited 1h10m`, then immediately relaunch the same `wait` command in the background. This is not a failure: never ask the user, never run the next step. Combine CIDs that report at the same time into one message. For `rerun`, say when it starts and when it ends.
+
+`status --batch B` prints a table (CID, STATUS, STAGE, PHASE, SINCE, JOB_ID, DUT_IP, ERROR; PHASE is the live Testflinger phase, SINCE the time in it) and writes `B/results.json` (full per-CID state incl. `job_held`).
 
 ## Exit codes
 
@@ -82,7 +86,7 @@ On non-zero exit stop that CID only (others continue). Show the user the step, t
 | Failure | Options |
 |---|---|
 | `wait`: job ended before reserve | inspect `<C>/artifacts` and resubmit (`submit`); skip CID |
-| `wait`: timeout (`--max-wait` exceeded) | keep waiting (`wait` again, optionally larger `--max-wait`); `release` + `submit`; skip |
+| `wait`: timeout (`--max-wait` exceeded) | keep waiting (`wait` again starts a fresh `--max-wait` budget); `release` + `submit`; skip |
 | `wait`: no DUT IP | rerun `wait`; check DUT in C3 (`c3` skill); `release` + `submit` |
 | `verify-image`: mismatch | `release` + skip (wrong image, report it); `release` + `submit` |
 | `verify-image`/`fetch`: SSH error | retry step; debug with `ssh` skill; `release` + `submit` |
