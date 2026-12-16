@@ -293,6 +293,70 @@ def test_wait_for_reserve_sequence(monkeypatch):
     assert len(sleeps) == 3
 
 
+def test_progress_returns_on_phase_change(monkeypatch):
+    monkeypatch.setattr(subprocess, "run", _seq(["setup", "setup", "provision"]))
+    assert m.wait_for_reserve(UUID, 5, 1000, sleep=lambda s: None,
+                              last_phase="setup", report_every=600) == "provision"
+
+
+def test_progress_first_call_reports_first_phase(monkeypatch):
+    monkeypatch.setattr(subprocess, "run", _seq(["setup"]))
+    assert m.wait_for_reserve(UUID, 5, 1000, sleep=lambda s: None,
+                              last_phase=None, report_every=600) == "setup"
+
+
+def test_progress_returns_on_cap(monkeypatch):
+    monkeypatch.setattr(subprocess, "run", lambda a, **k: _cp("test\n"))
+    t = [0]
+
+    def sleep(s):
+        t[0] += s
+
+    assert m.wait_for_reserve(UUID, 60, 43200, sleep=sleep, now=lambda: t[0],
+                              last_phase="test", report_every=600) == "test"
+    assert t[0] == 600
+
+
+def test_progress_ignores_status_errors(monkeypatch):
+    calls = iter([RuntimeError("auth timeout"), "test", "reserve"])
+
+    def fake(job):
+        v = next(calls)
+        if isinstance(v, Exception):
+            raise v
+        return v
+
+    monkeypatch.setattr(m, "tf_status", fake)
+    assert m.wait_for_reserve(UUID, 5, 1000, sleep=lambda s: None,
+                              last_phase="test", report_every=600) == "reserve"
+
+
+def test_progress_cap_with_only_errors_returns_last_phase(monkeypatch):
+    def fake(job):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(m, "tf_status", fake)
+    t = [0]
+
+    def sleep(s):
+        t[0] += s
+
+    assert m.wait_for_reserve(UUID, 100, 43200, sleep=sleep, now=lambda: t[0],
+                              last_phase="test", report_every=300) == "test"
+
+
+def test_progress_max_wait_still_raises(monkeypatch):
+    monkeypatch.setattr(subprocess, "run", lambda a, **k: _cp("test\n"))
+    t = [0]
+
+    def sleep(s):
+        t[0] += s
+
+    with pytest.raises(TimeoutError):
+        m.wait_for_reserve(UUID, 10, 25, sleep=sleep, now=lambda: t[0],
+                           last_phase="test", report_every=600)
+
+
 def test_wait_ends_on_complete_without_reserve(monkeypatch):
     monkeypatch.setattr(subprocess, "run", _seq(["provision", "complete"]))
     assert m.wait_for_reserve(UUID, 5, 1000, sleep=lambda s: None) == "complete"

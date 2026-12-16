@@ -278,9 +278,11 @@ def tf_status(job_id: str) -> str:
 MAX_STATUS_ERRORS = 10
 
 
-def wait_for_reserve(job_id, poll_interval, max_wait, sleep=time.sleep, now=time.monotonic):
+def wait_for_reserve(job_id, poll_interval, max_wait, sleep=time.sleep, now=time.monotonic,
+                     last_phase=None, report_every=None):
     start = now()
     errors = 0
+    phase = last_phase
     while True:
         try:
             status = tf_status(job_id)
@@ -293,12 +295,16 @@ def wait_for_reserve(job_id, poll_interval, max_wait, sleep=time.sleep, now=time
             status = None
         if status in ("reserve", "complete", "cancelled"):
             return status
-        if status is None and now() - start + poll_interval > max_wait:
-            raise TimeoutError(f"job {job_id} not reserved after {max_wait}s (status unavailable)")
-        if status in ("reserve", "complete", "cancelled"):
-            return status
+        if report_every is not None:
+            if status is not None and status != last_phase:
+                return status
+            if status is not None:
+                phase = status
+            if now() - start >= report_every:
+                return phase
         if now() - start + poll_interval > max_wait:
-            raise TimeoutError(f"job {job_id} not reserved after {max_wait}s (last status: {status})")
+            last = status if status is not None else "unavailable"
+            raise TimeoutError(f"job {job_id} not reserved after {max_wait}s (last status: {last})")
         sleep(poll_interval)
 
 
