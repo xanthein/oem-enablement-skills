@@ -18,9 +18,11 @@ class NotFound(Exception):
 def parse_dirs(html):
     hrefs = re.findall(r'href=["\']([^"\']+)["\']', html)
     return [
-        h[:-1]
+        h[2:-1] if h.startswith("./") else h[:-1]
         for h in hrefs
-        if h.endswith("/") and not h.startswith(("/", "?", "http"))
+        if h.endswith("/")
+        and not h.startswith(("/", "?", "http", "../"))
+        and h not in ("./", "../")
     ]
 
 
