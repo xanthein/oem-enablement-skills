@@ -15,6 +15,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -523,7 +524,8 @@ def cmd_submit(args) -> dict:
     _begin(state, "submit")
     save_state(batch, state)
     job_id = tf_submit(job)
-    for k in ("dut_ip", "image_ok", "submission", "rerun_tarball", "jira_exit", "error"):
+    for k in ("dut_ip", "image_ok", "submission", "rerun_tarball", "jira_exit", "error",
+              "tf_phase", "phase_since", "wait_started"):
         state.pop(k, None)
     state.update(job_id=job_id, job_held=True, stage="submitted", status="running")
     save_state(batch, state)
@@ -547,22 +549,57 @@ def cmd_release(args) -> dict:
     return {"step": "release", "ok": True, "cid": args.cid, "job_id": state.get("job_id")}
 
 
+_wall = time.time
+
+
 def _sleep(seconds):
     time.sleep(seconds)
+
+
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds")
 
 
 def cmd_wait(args) -> dict:
     batch = Path(args.batch)
     state = load_state(batch, args.cid)
     job_id = require(state, "job_id", "submit")
-    for k in ("dut_ip", "image_ok", "dcd", "submission"):
-        state.pop(k, None)
-    _begin(state, "wait")
-    save_state(batch, state)
+    t0 = _wall()
+    if not (state.get("stage") == "wait" and state.get("status") == "running"
+            and "wait_started" in state):
+        for k in ("dut_ip", "image_ok", "dcd", "submission", "tf_phase", "phase_since"):
+            state.pop(k, None)
+        state["wait_started"] = t0
+        _begin(state, "wait")
+        save_state(batch, state)
     try:
-        end = wait_for_reserve(job_id, args.poll_interval, args.max_wait, sleep=_sleep)
+        return _wait_step(args, batch, state, job_id, t0)
+    except Exception:
+        state = load_state(batch, args.cid)
+        state.pop("wait_started", None)
+        save_state(batch, state)
+        raise
+
+
+def _wait_step(args, batch, state, job_id, t0) -> dict:
+    remaining = args.max_wait - (t0 - state["wait_started"])
+    if remaining <= 0:
+        raise StepError(f"job {job_id} not reserved after {args.max_wait}s "
+                        f"(last status: {state.get('tf_phase') or 'unavailable'})")
+    try:
+        end = wait_for_reserve(job_id, args.poll_interval, remaining, sleep=_sleep,
+                               last_phase=state.get("tf_phase"),
+                               report_every=args.report_every)
     except TimeoutError as e:
         raise StepError(str(e)) from e
+    now = _wall()
+    if end and end != state.get("tf_phase"):
+        state.update(tf_phase=end, phase_since=_iso(now))
+    save_state(batch, state)
+    if end not in ("reserve", "complete", "cancelled"):
+        return {"step": "wait", "ok": True, "cid": args.cid, "done": False,
+                "phase": end, "phase_since": state.get("phase_since"),
+                "elapsed": int(now - state["wait_started"])}
     if end != "reserve":
         state["job_held"] = False
         save_state(batch, state)
@@ -580,9 +617,10 @@ def cmd_wait(args) -> dict:
             _sleep(30)
     if not ip:
         raise StepError("no DUT IP in reserve output")
+    state.pop("wait_started", None)
     state.update(dut_ip=ip, stage="reserved")
     save_state(batch, state)
-    return {"step": "wait", "ok": True, "cid": args.cid, "dut_ip": ip}
+    return {"step": "wait", "ok": True, "cid": args.cid, "done": True, "dut_ip": ip}
 
 
 def cmd_verify_image(args) -> dict:
@@ -728,6 +766,7 @@ def build_parser():
     wt.add_argument("--cid", required=True)
     wt.add_argument("--poll-interval", type=int, default=60)
     wt.add_argument("--max-wait", type=int, default=43200)
+    wt.add_argument("--report-every", type=int, default=600)
     for name in ("verify-image", "fetch", "rerun", "jira"):
         sp = sub.add_parser(name)
         sp.add_argument("--batch", required=True)

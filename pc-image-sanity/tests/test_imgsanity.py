@@ -883,16 +883,110 @@ def test_wait_sets_dut_ip(sub, monkeypatch, tmp_path):
 def test_wait_passes_options(sub, monkeypatch, tmp_path):
     _seed(tmp_path, job_id="j", job_held=True)
     seen = {}
-    monkeypatch.setattr(m, "wait_for_reserve", lambda j, p, mw, **k: seen.update(p=p, mw=mw) or "reserve")
+    monkeypatch.setattr(m, "wait_for_reserve", lambda j, p, mw, **k: seen.update(p=p, mw=mw, re=k["report_every"]) or "reserve")
     monkeypatch.setattr(m, "tf_dut_ip", lambda j: "1.2.3.4")
     assert m.main(_wait_args(tmp_path)) == 0
-    assert seen == {"p": 60, "mw": 43200}
+    assert seen == {"p": 60, "mw": 43200, "re": 600}
     assert m.main(_wait_args(tmp_path, "--poll-interval", "5", "--max-wait", "99")) == 0
-    assert seen == {"p": 5, "mw": 99}
+    assert seen == {"p": 5, "mw": 99, "re": 600}
 
 
 def test_wait_without_job_exit_2(sub, tmp_path):
     assert m.main(_wait_args(tmp_path)) == 2
+
+
+def _last(capsys):
+    return json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+
+
+def test_wait_progress_summary(sub, monkeypatch, tmp_path, capsys):
+    _seed(tmp_path, job_id="j", job_held=True, dut_ip="old")
+    monkeypatch.setattr(m, "_wall", lambda: 1000.0)
+    seen = {}
+    monkeypatch.setattr(m, "wait_for_reserve", lambda *a, **k: seen.update(k) or "provision")
+    capsys.readouterr()
+    assert m.main(_wait_args(tmp_path)) == 0
+    out = _last(capsys)
+    assert out["done"] is False and out["phase"] == "provision" and out["elapsed"] == 0
+    assert out["phase_since"] == "1970-01-01T00:16:40+00:00"
+    assert seen["report_every"] == 600 and seen["last_phase"] is None
+    s = m.load_state(tmp_path, C1)
+    assert s["status"] == "running" and s["stage"] == "wait" and s["tf_phase"] == "provision"
+    assert s["wait_started"] == 1000.0 and "dut_ip" not in s
+
+
+def test_wait_report_every_flag(sub, monkeypatch, tmp_path):
+    _seed(tmp_path, job_id="j", job_held=True)
+    seen = {}
+    monkeypatch.setattr(m, "wait_for_reserve", lambda *a, **k: seen.update(k) or "setup")
+    assert m.main(_wait_args(tmp_path, "--report-every", "60")) == 0
+    assert seen["report_every"] == 60
+
+
+def test_wait_continuation_keeps_budget(sub, monkeypatch, tmp_path, capsys):
+    _seed(tmp_path, job_id="j", job_held=True, stage="wait", status="running",
+          wait_started=1000.0, tf_phase="test", phase_since="x", dut_ip="keep")
+    monkeypatch.setattr(m, "_wall", lambda: 1000.0 + 43000)
+    seen = {}
+    monkeypatch.setattr(m, "wait_for_reserve",
+                        lambda j, p, mw, **k: seen.update(mw=mw, lp=k["last_phase"]) or "test")
+    capsys.readouterr()
+    assert m.main(_wait_args(tmp_path)) == 0
+    assert seen == {"mw": 200, "lp": "test"}
+    assert _last(capsys)["elapsed"] == 43000
+    s = m.load_state(tmp_path, C1)
+    assert s["phase_since"] == "x" and s["wait_started"] == 1000.0 and s["dut_ip"] == "keep"
+
+
+def test_wait_budget_exhausted_fails(sub, monkeypatch, tmp_path):
+    _seed(tmp_path, job_id="j", job_held=True, stage="wait", status="running", wait_started=0.0)
+    monkeypatch.setattr(m, "_wall", lambda: 50000.0)
+    monkeypatch.setattr(m, "wait_for_reserve", lambda *a, **k: pytest.fail("should not poll"))
+    assert m.main(_wait_args(tmp_path)) == 1
+    s = m.load_state(tmp_path, C1)
+    assert s["status"] == "failed" and "wait_started" not in s and s["job_held"] is True
+
+
+def test_wait_after_failed_wait_resets_budget(sub, monkeypatch, tmp_path):
+    _seed(tmp_path, job_id="j", job_held=True, stage="wait", status="failed", wait_started=0.0)
+    monkeypatch.setattr(m, "_wall", lambda: 50000.0)
+    seen = {}
+    monkeypatch.setattr(m, "wait_for_reserve", lambda j, p, mw, **k: seen.update(mw=mw) or "test")
+    assert m.main(_wait_args(tmp_path)) == 0
+    assert seen["mw"] == 43200
+    assert m.load_state(tmp_path, C1)["wait_started"] == 50000.0
+
+
+def test_wait_final_has_done(sub, monkeypatch, tmp_path, capsys):
+    _seed(tmp_path, job_id="j", job_held=True, stage="wait", status="running",
+          wait_started=1.0, tf_phase="test")
+    monkeypatch.setattr(m, "_wall", lambda: 2.0)
+    monkeypatch.setattr(m, "wait_for_reserve", lambda *a, **k: "reserve")
+    monkeypatch.setattr(m, "tf_dut_ip", lambda j: "10.0.0.9")
+    capsys.readouterr()
+    assert m.main(_wait_args(tmp_path)) == 0
+    out = _last(capsys)
+    assert out["done"] is True and out["dut_ip"] == "10.0.0.9"
+    s = m.load_state(tmp_path, C1)
+    assert "wait_started" not in s and s["tf_phase"] == "reserve"
+
+
+def test_wait_failure_clears_wait_started(sub, monkeypatch, tmp_path):
+    _seed(tmp_path, job_id="j", job_held=True)
+
+    def to(*a, **k):
+        raise TimeoutError("not reserved")
+
+    monkeypatch.setattr(m, "wait_for_reserve", to)
+    assert m.main(_wait_args(tmp_path)) == 1
+    assert "wait_started" not in m.load_state(tmp_path, C1)
+
+
+def test_submit_clears_wait_progress(sub, tmp_path):
+    _seed(tmp_path, tf_phase="test", phase_since="x", wait_started=1.0)
+    assert m.main(_sub_args(tmp_path)) == 0
+    s = m.load_state(tmp_path, C1)
+    assert not {"tf_phase", "phase_since", "wait_started"} & set(s)
 
 
 def test_wait_ended_marks_not_held(sub, monkeypatch, tmp_path):
