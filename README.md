@@ -33,9 +33,6 @@ Scratch output goes under `/tmp/opencode/`.
 | `checkbox-jira-bugger` | File Jira bugs from a `*_rerun.tar.xz` | `checkbox-jira-bugger` CLI + 3 config files |
 | `pc-image-sanity` | End-to-end batch: provision ISO, smoke test, rerun, release, Jira | Testflinger auth + all sibling skills |
 | `launchpad` | Read/update Launchpad via `lp-api` | `oem-scripts`, `httpie`, `jq`, LP auth |
-| `alsa-ucm-conf-sru` | alsa-ucm-conf SRU: bug, branches, PPA | `launchpad`, git-ubuntu, packaging tools |
-| `libfprint-sru` | libfprint SRU patch with quilt/DEP-3 | packaging tools, a libfprint checkout |
-| `ubuntu-version-string` | Rules for choosing `debian/changelog` versions | `rmadison` (`ubuntu-dev-tools`) |
 
 ## Dependency graph
 
@@ -46,7 +43,6 @@ pc-image-sanity ─┬─ render_testflinger
                  ├─ checkbox-jira-bugger ─ c3 (via its own config)
                  └─ (manifests: checkbox-config-clone repo)
 checkbox-config-clone ─ c3
-alsa-ucm-conf-sru ─ launchpad, ubuntu-version-string
 ```
 
 ## Required tools
@@ -128,10 +124,6 @@ per-run.
 
 Some skills contain the original author's values. Change them before use:
 
-- `libfprint-sru/SKILL.md`: repo path `/home/dirk/project/sru/libfprint/libfprint`
-  and remote names (`origin` = personal fork).
-- `alsa-ucm-conf-sru/SKILL.md`: `git push dirksu <branch>` and `~USER` PPA names,
-  GPG key id for `dpkg-buildpackage -k`.
 - `c3/scripts/c3_api.py`: `update_machine_location` hardcodes holder
   `kevinyeh` (write helper, not used by the CLI subcommands).
 - `c3` skill: the `--holder dirksu` hint for ambiguous labels.
